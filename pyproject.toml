@@ -1,0 +1,18 @@
+[project]
+name = "ai-agent-test"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "langchain-ollama>=1.1.0",
+    "langchain-openai>=1.1.12",
+    "openai>=2.31.0",
+    "pyyaml>=6.0.3",
+]
+
+[[too.uv.index]]
+url = "https://mirrors.aliyun.com/pypi/simple/"
+default = true
+
+
