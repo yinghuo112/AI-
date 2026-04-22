@@ -1,0 +1,36 @@
+from langchain.agents import create_agent
+from langchain_experimental.tools.python.tool import PythonREPLTool
+from langchain_core.messages import HumanMessage
+from common import llm
+
+# 1. 工具
+tools = [PythonREPLTool()]
+
+# 2. 系统提示（不含任何变量）
+system_prompt = """
+你是一个能够执行 Python 代码的助手。你可以使用 PythonREPLTool 工具来运行 Python 代码。
+当用户要求写文件时，请直接生成 Python 代码并调用工具执行。
+注意：PythonREPLTool 的输入必须是纯 Python 代码，不要添加任何标记如 ```python。
+"""
+
+# 3. 创建 Agent
+agent = create_agent(
+    model=llm,
+    tools=tools,
+    system_prompt=system_prompt
+)
+
+# 4. 用户具体任务（直接作为消息内容）
+user_request = r"""
+要求：
+1. 向 C:\Users\Administrator\ai-agent-test\.temp 目录下写入一个新文件，名称是 output.html。
+2. 写一个企业的官网。
+"""
+
+# 5. 执行（新版推荐用 messages 传递用户输入）
+result = agent.invoke({"messages": [HumanMessage(content=user_request)]})
+
+# 6. 提取最终答案
+messages = result["messages"]
+final_answer = messages[-1].content
+print(final_answer)
