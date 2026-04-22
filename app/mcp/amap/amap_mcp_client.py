@@ -15,66 +15,68 @@ from langchain_core.prompts import PromptTemplate
 import asyncio
 from app.bailian.common import llm
 
-print("AMAP_KEY:", os.getenv("AMAP_KEY"))
-print("VSCODE_PID:", os.getenv("VSCODE_PID"))  # VS Code 终端特有变量
-
 async def create_amap_mcp_client():
     amap_key = os.getenv("AMAP_KEY")
     if not amap_key:
         raise ValueError("AMAP_KEY environment variable is not set")
     mcp_config = {
-        "amap":{
-             "url": f"https://mcp.amap.com/sse?key={amap_key}",
-             "transport": "sse"
-         }
-    } 
-    
+        "amap": {
+            "url": f"https://mcp.amap.com/sse?key={amap_key}",
+            "transport": "sse"
+        }
+    }
     client = MultiServerMCPClient(mcp_config)
-    print("Client created:", client)   
-
     tools = await client.get_tools()
-    print("Tools retrieved:", len(tools) if tools else 0)
+    print(f"Successfully retrieved {len(tools)} tools from Gaode MCP")
     return client, tools
-    
+
 async def create_and_run_agent():
-    client, tools = await create_amap_mcp_client()     
+    client, tools = await create_amap_mcp_client()
     
     if not tools:
         print("No tools retrieved from MCP client")
         return None
     
-    # 创建提示模板 - 确保正确处理中文
+    # Define prompt template in English to avoid encoding issues
     prompt_template = PromptTemplate.from_template(
-        "你是一个助手，可以调用高德MCP工具。\n\n问题：{input}")
+        "You are an assistant that can call Gaode MCP tools.\n\nQuestion: {input}"
+    )
     
-    # 格式化提示
-    formatted_prompt = prompt_template.format(input="现在的天气怎么样")
-    print("Prompt:", formatted_prompt.encode('utf-8'))  # 显示字节以确认编码
+    # Create prompt - asking for Beijing South Station coordinates
+    formatted_prompt = prompt_template.format(input="What is the latitude and longitude of Beijing South Station?")
+    print(f"Prompt: {formatted_prompt}")
     
-    # 创建代理 - 使用正确的参数
+    # Create agent
     agent = create_agent(
         model=llm,
         tools=tools,
     )
     
-    # 按照文档示例，使用stream方法来执行代理
+    # Execute agent using stream method
     print("Executing agent...")
     final_state = None
-    # 创建初始状态
     initial_state = {"messages": [{"role": "user", "content": formatted_prompt}]}
     
-    # 使用stream方法获取结果
+    # Process the agent's response stream
     async for chunk in agent.astream(initial_state, stream_mode="updates"):
-        print("Chunk:", chunk)
-        # 更新最终状态
-        if "agent" in chunk:
-            final_state = chunk["agent"]
+        # Print chunk for debugging (without emojis to avoid encoding issues)
+        if "model" in chunk:
+            # Extract and print meaningful information from the chunk
+            messages = chunk["model"].get("messages", [])
+            for msg in messages:
+                if hasattr(msg, 'content') and msg.content:
+                    # Print first 100 chars of content to avoid too much output
+                    content_preview = msg.content[:100] + ("..." if len(msg.content) > 100 else "")
+                    print(f"Model response: {content_preview}")
+                if hasattr(msg, 'tool_calls') and msg.tool_calls:
+                    for tool_call in msg.tool_calls:
+                        print(f"Tool call: {tool_call.get('name', 'Unknown')} with args: {tool_call.get('args', {})}")
         elif "tools" in chunk:
-            final_state = chunk["tools"]
+            print(f"Tools result: {chunk['tools']}")
         elif "__end__" in chunk:
             print("Agent execution completed")
     
-    print("Final State:", final_state)
+    print("Final state received")
     return final_state
 
 if __name__ == "__main__":

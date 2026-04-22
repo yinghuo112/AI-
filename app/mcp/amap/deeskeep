@@ -1,0 +1,88 @@
+import sys
+import os
+from dotenv import load_dotenv
+
+# 添加项目根目录到Python路径
+project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../..'))
+sys.path.insert(0, project_root)
+
+# 加载环境变量（从项目根目录）
+load_dotenv(os.path.join(project_root, '.env'))
+from langchain_mcp_adapters.client import MultiServerMCPClient
+from langchain.agents import create_agent
+from langchain_core.messages import HumanMessage
+from langchain_core.prompts import PromptTemplate
+import asyncio
+from app.bailian.common import llm
+
+async def create_amap_mcp_client():
+    amap_key = os.getenv("AMAP_KEY")
+    if not amap_key:
+        raise ValueError("AMAP_KEY environment variable is not set")
+    mcp_config = {
+        "amap": {
+            "url": f"https://mcp.amap.com/sse?key={amap_key}",
+            "transport": "sse"
+        }
+    }
+    client = MultiServerMCPClient(mcp_config)
+    tools = await client.get_tools()
+    print(f"Successfully retrieved {len(tools)} tools:")
+    for tool in tools:
+        print(f"  - {tool.name}")
+    return client, tools
+
+async def create_and_run_agent():
+    client, tools = await create_amap_mcp_client()     
+    
+    if not tools:
+        print("No tools retrieved from MCP client")
+        return None
+    
+    # Define prompt template
+    prompt_template = PromptTemplate.from_template(
+        "You are an assistant that can call Gaode MCP tools.\n\nQuestion:\n{input}")
+    
+    # Create prompt
+    formatted_prompt = prompt_template.format(input="What is the latitude and longitude of Beijing South Station?\n")
+    print("Prompt:", formatted_prompt)
+    
+    # Create agent
+    agent = create_agent(model=llm, tools=tools)
+    
+    # Initial state
+    initial_state = {"messages": [{"role": "user", "content": formatted_prompt}]}
+    
+    final_answer = None  # To store the final answer
+    
+    # Stream processing
+    async for chunk in agent.astream(initial_state, stream_mode="updates"):
+        print("Chunk:", chunk)
+        # Check for tool calls
+        if "model" in chunk:
+            for msg in chunk["model"]["messages"]:
+                if hasattr(msg, 'tool_calls') and msg.tool_calls:
+                    for tc in msg.tool_calls:
+                        print(f"Action: Calling {tc['name']} with args {tc['args']}")
+        
+        # Check for model response
+        if "model" in chunk:
+            messages = chunk["model"]["messages"]
+            for msg in messages:
+                # Check if it's an AI message without tool_calls (pure text response)
+                if hasattr(msg, "tool_calls") and not msg.tool_calls and msg.content:
+                    final_answer = msg.content
+                    print("\nFinal answer captured:", final_answer)
+        # Check for end flag
+        elif "__end__" in chunk:
+            print("Agent execution completed")
+    
+    if final_answer:
+        print("\n=== Final Answer ===\n", final_answer)
+    else:
+        print("No final answer found in chunk")
+    
+    return final_answer
+
+if __name__ == "__main__":
+    asyncio.run(create_and_run_agent())
